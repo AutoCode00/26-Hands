@@ -1,0 +1,23 @@
+{
+ "language": "Solidity",
+ "sources": {
+  "Alphabet.sol": {
+   "content": "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.20;\n\n/// @title Alphabet: 26 letters, 26 artists, one set at a time.\n/// @notice Claim a letter for 30 minutes, draw it, submit it. No tokens, no payments.\ncontract Alphabet {\n    struct Glyph { address artist; string cid; string name; uint64 at; }\n    struct Claim { address by; uint64 until; }\n    struct Hold { uint256 set; uint8 letter; }\n\n    uint8 public constant LETTERS = 26;\n    uint64 public constant CLAIM_TIME = 30 minutes;\n    uint256 private constant MAX_CID = 100;\n    /// @dev 24 characters of up to 4 bytes each; the site enforces the character count.\n    uint256 private constant MAX_NAME = 96;\n\n    address public immutable curator;\n    /// @notice The set being drawn right now. Sets are numbered from 1.\n    uint256 public current = 1;\n\n    mapping(uint256 => mapping(uint8 => Glyph)) public glyphs;\n    mapping(uint256 => mapping(uint8 => Claim)) public claims;\n    mapping(uint256 => uint8) public filled;\n    mapping(uint256 => mapping(address => bool)) public drew;\n    /// @dev Last letter a wallet claimed, so one wallet cannot hold several slots at once.\n    mapping(address => Hold) private holds;\n\n    event Claimed(uint256 indexed set, uint8 indexed letter, address indexed by, uint64 until);\n    event Drawn(uint256 indexed set, uint8 indexed letter, address indexed artist, string cid);\n    event Completed(uint256 indexed set);\n    event Reopened(uint256 indexed set, uint8 indexed letter, string cid);\n\n    error BadLetter();\n    error SlotTaken();\n    error SlotClaimed(uint64 until);\n    error AlreadyDrew();\n    error AlreadyHolding(uint8 letter);\n    error NotCurrentSet();\n    error NotYourClaim();\n    error BadText();\n    error NotCurator();\n    error SlotEmpty();\n\n    constructor() {\n        curator = msg.sender;\n    }\n\n    function claim(uint8 letter) external {\n        if (letter >= LETTERS) revert BadLetter();\n        uint256 set = current;\n        if (glyphs[set][letter].artist != address(0)) revert SlotTaken();\n        if (drew[set][msg.sender]) revert AlreadyDrew();\n\n        Claim storage c = claims[set][letter];\n        if (c.until > block.timestamp) revert SlotClaimed(c.until);\n\n        Hold memory h = holds[msg.sender];\n        if (h.set == set) {\n            Claim storage held = claims[set][h.letter];\n            if (held.by == msg.sender && held.until > block.timestamp) revert AlreadyHolding(h.letter);\n        }\n\n        uint64 until = uint64(block.timestamp) + CLAIM_TIME;\n        claims[set][letter] = Claim(msg.sender, until);\n        holds[msg.sender] = Hold(set, letter);\n        emit Claimed(set, letter, msg.sender, until);\n    }\n\n    function submit(uint256 set, uint8 letter, string calldata cid, string calldata name) external {\n        if (set != current) revert NotCurrentSet();\n        if (letter >= LETTERS) revert BadLetter();\n        Claim memory c = claims[set][letter];\n        if (c.by != msg.sender || c.until <= block.timestamp) revert NotYourClaim();\n        if (bytes(cid).length == 0 || bytes(cid).length > MAX_CID || bytes(name).length > MAX_NAME) revert BadText();\n\n        // A live claim implies an empty slot and a wallet that has not drawn: claim() checks\n        // both, and submitting deletes the claim.\n        glyphs[set][letter] = Glyph(msg.sender, cid, name, uint64(block.timestamp));\n        delete claims[set][letter];\n        drew[set][msg.sender] = true;\n        uint8 n = ++filled[set];\n        emit Drawn(set, letter, msg.sender, cid);\n\n        if (n == LETTERS) {\n            current = set + 1;\n            emit Completed(set);\n        }\n    }\n\n    /// @notice Curator only, current set only. The old CID stays in the event history.\n    function reopen(uint256 set, uint8 letter) external {\n        if (msg.sender != curator) revert NotCurator();\n        if (set != current) revert NotCurrentSet();\n        Glyph memory g = glyphs[set][letter];\n        if (g.artist == address(0)) revert SlotEmpty();\n        delete glyphs[set][letter];\n        drew[set][g.artist] = false;\n        filled[set]--;\n        emit Reopened(set, letter, g.cid);\n    }\n\n    function getSet(uint256 set) external view returns (Glyph[26] memory g, Claim[26] memory c) {\n        for (uint8 i = 0; i < LETTERS; i++) {\n            g[i] = glyphs[set][i];\n            c[i] = claims[set][i];\n        }\n    }\n}\n"
+  }
+ },
+ "settings": {
+  "evmVersion": "paris",
+  "optimizer": {
+   "enabled": true,
+   "runs": 200
+  },
+  "outputSelection": {
+   "*": {
+    "*": [
+     "abi",
+     "evm.bytecode.object"
+    ]
+   }
+  }
+ }
+}

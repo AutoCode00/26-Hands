@@ -1,0 +1,21 @@
+name = "26-hands"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+# npx wrangler kv namespace create DRAWINGS   → paste the id here
+[[kv_namespaces]]
+binding = "DRAWINGS"
+id = "PASTE_KV_NAMESPACE_ID"
+
+[vars]
+# Comma-separated site origins. Set this to your domain before launch.
+ALLOWED_ORIGINS = "*"
+
+# 20 uploads a minute per visitor
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "2601"
+simple = { limit = 20, period = 60 }
+
+# Optional, also pins every drawing on public IPFS:
+#   npx wrangler secret put PINATA_JWT
